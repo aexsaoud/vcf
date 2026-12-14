@@ -7,10 +7,32 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <style>
-        body { font-family: 'Inter', sans-serif; margin: 0; padding: 0; background-color: #ecfdf5; }
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #ecfdf5;
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+        }
+        /* Keep inputs/textarea usable for typing and native long-press paste */
+        input, textarea {
+            -webkit-user-select: text;
+            -moz-user-select: text;
+            -ms-user-select: text;
+            user-select: text;
+        }
+        #pasteBox {
+            -webkit-touch-callout: default;
+        }
         .glass-box { background: rgba(255, 255, 255, 0.95); border: 1px solid #d1fae5; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); border-radius: 12px; padding: 16px; }
         ::-webkit-scrollbar { height: 4px; width: 4px; }
         ::-webkit-scrollbar-thumb { background: #10b981; border-radius: 4px; }
+        /* Ensure the long-press paste field placeholder stays crisp white like a button label */
+        #pasteBox::placeholder { color: #ffffff; opacity: 1; }
     </style>
 </head>
 <body class="text-gray-800 min-h-screen pb-10">
@@ -19,14 +41,41 @@
         
         <header class="text-center">
             <h1 class="text-3xl font-extrabold text-emerald-600"><i class="fa-solid fa-address-book mr-2"></i>AEX-VCF</h1>
-            <p class="text-xs text-gray-500 mt-1">Smart Parser • Strict 2-Part Name Format</p>
         </header>
 
         <div class="glass-box text-center">
-            <label class="block text-base font-bold mb-3 text-indigo-700"><i class="fa-solid fa-paste mr-1"></i> Paste Text Data</label>
-            <button onclick="pasteFromClipboard()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-lg font-bold shadow-sm active:scale-95 transition-transform text-lg">
-                Click to Paste Data
-            </button>
+            <label for="pasteBox" class="block text-base font-bold mb-3 text-indigo-700"><i class="fa-solid fa-paste mr-1"></i> Paste Text Data</label>
+            
+            <!-- Native editable textarea styled like the paste button: long-pressing triggers OS native Paste menu without clipboard permission -->
+            <textarea
+                id="pasteBox"
+                rows="1"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="Long Press to Paste Data"
+                class="w-full bg-indigo-600 hover:bg-indigo-700 focus:bg-indigo-700 text-white placeholder-white caret-white py-3 px-3 rounded-lg font-bold shadow-sm transition text-base sm:text-lg text-center resize-none overflow-hidden outline-none cursor-pointer block leading-normal"
+            ></textarea>
+
+            <!-- Collapsible Manual Entry Toggle (Closed by default until clicked) -->
+            <div class="mt-3">
+                <button type="button" id="manualToggleBtn" onclick="toggleManualForm()" class="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 py-2.5 px-4 rounded-lg font-semibold text-sm transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-user-plus"></i>
+                    <span>Add Manually</span>
+                    <i id="manualToggleIcon" class="fa-solid fa-chevron-down text-xs transition-transform duration-200"></i>
+                </button>
+
+                <!-- Manual Entry Form following the Strict 2-Part Name Format (First Name + Surname) & Number -->
+                <div id="manualFormBox" class="hidden mt-3 pt-3 border-t border-indigo-100 text-left space-y-3">
+                    <div class="grid grid-cols-2 gap-2">
+                        <input type="text" id="manualFirstName" placeholder="First Name" class="w-full px-3 py-2 border border-gray-300 bg-gray-50 rounded-lg text-sm outline-none focus:border-emerald-500 focus:bg-white transition">
+                        <input type="text" id="manualSurname" placeholder="Surname (Optional)" class="w-full px-3 py-2 border border-gray-300 bg-gray-50 rounded-lg text-sm outline-none focus:border-emerald-500 focus:bg-white transition">
+                    </div>
+                    <input type="tel" id="manualPhone" placeholder="Phone Number" class="w-full px-3 py-2 border border-gray-300 bg-gray-50 rounded-lg text-sm outline-none focus:border-emerald-500 focus:bg-white transition">
+                    <button type="button" onclick="addManualContact()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-lg font-bold text-sm shadow-sm active:scale-95 transition-transform flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-plus"></i> Add Contact
+                    </button>
+                </div>
+            </div>
         </div>
 
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm p-4 space-y-4">
@@ -78,40 +127,43 @@
             setTimeout(() => toast.classList.add('-translate-y-20', 'opacity-0'), 2500);
         }
 
-        async function pasteFromClipboard() {
+        /**
+         * Parses raw multi-line pasted text into contacts using the Strict 2-Part Name Format
+         * and appends valid contacts to contactsList.
+         */
+        function processPastedText(text) {
             try {
-                const text = await navigator.clipboard.readText();
-                if (!text.trim()) return showToast('Clipboard is empty!');
-                
+                if (!text || !text.trim()) return showToast('Clipboard is empty!');
+
                 let addedCount = 0;
-                
+
                 text.split('\n').forEach(line => {
-                    if(!line.trim()) return;
-                    
+                    if (!line.trim()) return;
+
                     // Regex for finding numbers (Extracts minimum 3 consecutive numbers with optional spaces/dashes/+)
                     const phoneRegex = /((?:\+?\d[\s\-()]*){3,})/;
                     const match = line.match(phoneRegex);
-                    
+
                     if (match) {
                         let phoneStr = match[1];
                         // Clean the phone number (keeps only numbers and '+')
-                        let phone = phoneStr.replace(/[^\d\+]/g, ''); 
-                        
+                        let phone = phoneStr.replace(/[^\d\+]/g, '');
+
                         // Extract Name by removing the phone string from the line
                         let rawName = line.replace(phoneStr, '').trim();
                         rawName = rawName.replace(/\s+/g, ' '); // Clean extra spaces
-                        
+
                         // Auto Bracket Logic (First Name + Surname)
                         let nameParts = rawName.split(' ');
                         let firstName = nameParts[0] || "Unknown";
-                        
+
                         // Get the rest of the name as surname and remove any existing brackets to avoid ((...))
-                        let surname = nameParts.slice(1).join(' ').replace(/[\(\)]/g, '').trim(); 
-                        
+                        let surname = nameParts.slice(1).join(' ').replace(/[\(\)]/g, '').trim();
+
                         let fullName = surname ? `${firstName} (${surname})` : firstName;
-                        
+
                         // Ensure it saves even 3-digit numbers
-                        if(phone.length >= 3) {
+                        if (phone.length >= 3) {
                             contactsList.push({
                                 id: Date.now() + Math.random(),
                                 name: fullName,
@@ -121,15 +173,126 @@
                         }
                     }
                 });
-                
+
                 updateUI();
-                if(addedCount > 0) showToast(`${addedCount} contacts added successfully`);
+                if (addedCount > 0) showToast(`${addedCount} contacts added successfully`);
                 else showToast('No valid numbers found');
-                
-            } catch (err) { 
-                alert('Please grant clipboard permission to paste data.'); 
+            } catch (err) {
+                showToast('Error processing pasted data');
             }
         }
+
+        // Setup native Long-Press Paste Box (works like WhatsApp/Telegram without Clipboard API permission)
+        (function initLongPressPasteBox() {
+            const pasteBox = document.getElementById('pasteBox');
+            let pasteHandled = false;
+            let inputTimer = null;
+
+            // Primary handler: triggered immediately on OS native long-press "Paste" or Ctrl+V
+            pasteBox.addEventListener('paste', function (e) {
+                const clipboardData = e.clipboardData || window.clipboardData;
+                const text = clipboardData ? clipboardData.getData('text') : '';
+
+                if (text) {
+                    e.preventDefault();
+                    pasteHandled = true;
+                    processPastedText(text);
+                    pasteBox.value = '';
+                    pasteBox.blur();
+                    setTimeout(() => { pasteHandled = false; }, 150);
+                }
+            });
+
+            // Fallback handler: captures mobile keyboard clipboard suggestion bar taps (e.g. Gboard)
+            pasteBox.addEventListener('input', function () {
+                if (pasteHandled) {
+                    pasteBox.value = '';
+                    return;
+                }
+                clearTimeout(inputTimer);
+                inputTimer = setTimeout(() => {
+                    const text = pasteBox.value;
+                    pasteBox.value = '';
+                    pasteBox.blur();
+                    if (text.trim()) {
+                        processPastedText(text);
+                    }
+                }, 120);
+            });
+        })();
+
+        /**
+         * Toggles the collapsible Manual Entry form open/closed on click.
+         */
+        function toggleManualForm() {
+            const formBox = document.getElementById('manualFormBox');
+            const icon = document.getElementById('manualToggleIcon');
+            formBox.classList.toggle('hidden');
+            icon.classList.toggle('rotate-180');
+        }
+
+        /**
+         * Adds a single contact manually following the exact Strict 2-Part Name Format: FirstName (Surname)
+         */
+        function addManualContact() {
+            try {
+                const firstInput = document.getElementById('manualFirstName');
+                const surnameInput = document.getElementById('manualSurname');
+                const phoneInput = document.getElementById('manualPhone');
+
+                const rawFirst = firstInput.value.trim().replace(/\s+/g, ' ');
+                const rawSurname = surnameInput.value.trim().replace(/\s+/g, ' ');
+                const phone = phoneInput.value.replace(/[^\d\+]/g, '');
+
+                if (phone.length < 3) {
+                    return showToast('Please enter a valid number');
+                }
+
+                let firstName = '';
+                let surname = '';
+
+                if (rawFirst && rawSurname) {
+                    const firstParts = rawFirst.split(' ');
+                    firstName = firstParts[0];
+                    const extraParts = firstParts.slice(1).join(' ');
+                    surname = [extraParts, rawSurname].filter(Boolean).join(' ').replace(/[\(\)]/g, '').trim();
+                } else if (rawFirst) {
+                    const nameParts = rawFirst.split(' ');
+                    firstName = nameParts[0];
+                    surname = nameParts.slice(1).join(' ').replace(/[\(\)]/g, '').trim();
+                } else if (rawSurname) {
+                    firstName = 'Unknown';
+                    surname = rawSurname.replace(/[\(\)]/g, '').trim();
+                } else {
+                    firstName = 'Unknown';
+                }
+
+                const fullName = surname ? `${firstName} (${surname})` : firstName;
+
+                contactsList.push({
+                    id: Date.now() + Math.random(),
+                    name: fullName,
+                    phone: phone
+                });
+
+                firstInput.value = '';
+                surnameInput.value = '';
+                phoneInput.value = '';
+
+                updateUI();
+                showToast('Contact added successfully');
+            } catch (err) {
+                showToast('Error adding contact');
+            }
+        }
+
+        // Allow pressing Enter in the manual phone field to add the contact quickly
+        document.getElementById('manualPhone').addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addManualContact();
+            }
+        });
 
         function updateField(id, val) {
             const contact = contactsList.find(c => c.id === id);
@@ -207,6 +370,37 @@
             a.click();
             showToast('VCF Downloaded successfully!');
         }
+
+        // Prevent copying or selecting any text across the website while keeping Long Press Paste functional
+        (function initAntiCopyProtection() {
+            // Block copy and cut events everywhere
+            document.addEventListener('copy', function (e) {
+                e.preventDefault();
+            });
+            document.addEventListener('cut', function (e) {
+                e.preventDefault();
+            });
+
+            // Block text selection outside input/textarea fields
+            document.addEventListener('selectstart', function (e) {
+                if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+                e.preventDefault();
+            });
+
+            // Block right-click / long-press context menu everywhere except the Paste box
+            document.addEventListener('contextmenu', function (e) {
+                if (e.target && e.target.id === 'pasteBox') return;
+                e.preventDefault();
+            });
+
+            // Block common keyboard copy/cut/select-all/view-source shortcuts
+            document.addEventListener('keydown', function (e) {
+                const key = e.key ? e.key.toLowerCase() : '';
+                if ((e.ctrlKey || e.metaKey) && ['c', 'x', 'a', 'u', 's'].includes(key)) {
+                    e.preventDefault();
+                }
+            });
+        })();
     </script>
 </body>
 </html>
